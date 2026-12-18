@@ -8,6 +8,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import app from "../src/index.js";
 import { handleMessage } from "../src/mcp/server.js";
 import { baseEnv, restEnv, dnsResponse } from "./helpers.js";
+import * as puppeteerLib from "../src/lib/puppeteer.js";
 import type { Env } from "../src/types.js";
 
 async function rpc(env: Env, body: unknown, headers: Record<string, string> = {}) {
@@ -64,6 +65,22 @@ describe("POST /mcp — authentication", () => {
     expect(res.status).toBe(503);
     const body = await res.json<{ error: string }>();
     expect(body.error).toContain("wrangler secret put API_KEYS");
+  });
+
+  it("rejects unauthenticated GET /mcp with 401", async () => {
+    const res = await app.fetch(new Request("http://localhost/mcp"), baseEnv());
+    expect(res.status).toBe(401);
+    expect(res.headers.get("WWW-Authenticate")).toContain("Bearer");
+  });
+
+  it("counts each POST /mcp request only once against the rate limit", async () => {
+    const env = baseEnv();
+    const first = await rpc(env, { jsonrpc: "2.0", id: 1, method: "ping" });
+    const second = await rpc(env, { jsonrpc: "2.0", id: 2, method: "ping" });
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(first.headers.get("X-RateLimit-Remaining")).toBe("59");
+    expect(second.headers.get("X-RateLimit-Remaining")).toBe("58");
   });
 });
 
@@ -192,6 +209,7 @@ describe("POST /mcp — tools/call", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it("runs web_fetch and returns page text", async () => {
@@ -240,5 +258,31 @@ describe("POST /mcp — tools/call", () => {
     });
     const body = await res.json<{ result: { isError: boolean } }>();
     expect(body.result.isError).toBe(true);
+  });
+
+  it("renders web_pdf via BROWSER binding even without format/landscape when CF_API_TOKEN is absent", async () => {
+    const pdfBytes = new TextEncoder().encode("%PDF-1.4\n").buffer;
+    const pdfSpy = vi.fn(async () => pdfBytes);
+    vi.spyOn(puppeteerLib, "withBrowser").mockImplementation(async (_env, _body, callback) =>
+      callback({
+        page: { pdf: pdfSpy } as unknown as any,
+        browser: {} as any,
+      }),
+    );
+
+    const res = await rpc(baseEnv({ BROWSER: {} as Fetcher }), {
+      jsonrpc: "2.0",
+      id: 9,
+      method: "tools/call",
+      params: { name: "web_pdf", arguments: { url: "https://example.com" } },
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json<{ result: { content: Array<{ text: string }>; isError?: boolean } }>();
+    expect(body.result.isError).toBeUndefined();
+    expect(pdfSpy).toHaveBeenCalledTimes(1);
+    const payload = JSON.parse(body.result.content[0]?.text ?? "{}");
+    expect(payload.format).toBe("default");
+    expect(payload.landscape).toBe(false);
+    expect(payload.pdf_base64).toBe(btoa("%PDF-1.4\n"));
   });
 });

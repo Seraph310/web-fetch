@@ -196,7 +196,7 @@ app.get("/openapi.json", (c) => {
 // ---------------------------------------------------------------------------
 
 // MCP authenticates first so the rate limiter can bucket per key.
-app.use("/mcp", mcpAuthMiddleware, rateLimitMiddleware);
+// Note: in Hono, "/mcp/*" already matches "/mcp" as well as subpaths.
 app.use("/mcp/*", mcpAuthMiddleware, rateLimitMiddleware);
 
 app.use("/fetch/*", authMiddleware, rateLimitMiddleware);

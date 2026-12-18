@@ -293,8 +293,8 @@ const pdfTool: ToolDefinition = {
     const wantsPaperOptions = Boolean(format) || landscape;
 
     // The REST /pdf endpoint ignores paper options. Prefer the binding when
-    // the caller actually asked for them, rather than silently dropping them.
-    if (wantsPaperOptions && env.BROWSER) {
+    // the caller asked for them, or when REST credentials are not configured.
+    if ((wantsPaperOptions || !hasRestCredentials(env)) && env.BROWSER) {
       try {
         const buffer = await withBrowser(env, toBaseBody(base), async ({ page }) =>
           (await page.pdf({

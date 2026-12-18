@@ -64,6 +64,8 @@ const INSTRUCTIONS = [
   "Prefer web_fetch with a `query` argument: it returns only the passages of the page that bear",
   "on your question, which is far cheaper than reading an entire page and usually more accurate.",
   "Use compress:\"off\" when you need the page verbatim.",
+  "For pages with interactive tables, SVG/Canvas charts, or missing dynamic data, use",
+  "web_fetch with mode:\"browser\", web_evaluate to extract DOM/SVG data, or web_screenshot.",
 ].join("\n");
 
 /**

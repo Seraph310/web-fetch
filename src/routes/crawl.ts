@@ -75,11 +75,13 @@ app.get("/:id", async (c) => {
   const r2Key = `${R2_KEY_PREFIX}${jobId}`;
 
   // Check R2 for a completed result first
-  const stored = await c.env.STORAGE.get(r2Key);
-  if (stored !== null) {
-    const data = await stored.json();
-    c.header("X-Cache", "HIT");
-    return c.json(data);
+  if (c.env.STORAGE) {
+    const stored = await c.env.STORAGE.get(r2Key);
+    if (stored !== null) {
+      const data = await stored.json();
+      c.header("X-Cache", "HIT");
+      return c.json(data);
+    }
   }
 
   // Not in R2 — poll CF API
@@ -103,9 +105,10 @@ app.get("/:id", async (c) => {
 
   // If crawl is complete, persist to R2 so future polls are served from cache
   if (
-    statusData.status === "complete" ||
-    statusData.status === "completed" ||
-    statusData.status === "done"
+    c.env.STORAGE &&
+    (statusData.status === "complete" ||
+      statusData.status === "completed" ||
+      statusData.status === "done")
   ) {
     await c.env.STORAGE.put(r2Key, JSON.stringify(statusData), {
       httpMetadata: { contentType: "application/json" },
@@ -129,7 +132,7 @@ app.delete("/:id", async (c) => {
   }
 
   const r2Key = `${R2_KEY_PREFIX}${jobId}`;
-  await c.env.STORAGE.delete(r2Key);
+  if (c.env.STORAGE) await c.env.STORAGE.delete(r2Key);
   return c.body(null, 204);
 });
 

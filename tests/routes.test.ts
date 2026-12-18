@@ -504,3 +504,39 @@ describe("Auth enforcement", () => {
     expect(res.status).toBe(401);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Optional R2 STORAGE binding
+// ---------------------------------------------------------------------------
+
+describe("Optional R2 STORAGE binding", () => {
+  it("serves POST /screenshot without throwing when STORAGE is undefined", async () => {
+    const env = { ...buildEnv(), STORAGE: undefined };
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]).buffer;
+    mockCfBinary(png, "image/png");
+
+    const res = await postJson("/screenshot", { url: "https://example.com" }, env);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-Cache")).toBe("MISS");
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+  });
+
+  it("handles GET and DELETE /crawl/:id cleanly when STORAGE is undefined", async () => {
+    const env = { ...buildEnv(), STORAGE: undefined };
+    const jobId = "00000000-0000-4000-8000-000000000001";
+    mockCfJson({ id: jobId, status: "complete", records: [] });
+
+    const getRes = await app.fetch(
+      new Request(`http://localhost/crawl/${jobId}`, { headers: authHeaders() }),
+      env
+    );
+    expect(getRes.status).toBe(200);
+    expect(getRes.headers.get("X-Cache")).toBe("MISS");
+
+    const delRes = await app.fetch(
+      new Request(`http://localhost/crawl/${jobId}`, { method: "DELETE", headers: authHeaders() }),
+      env
+    );
+    expect(delRes.status).toBe(204);
+  });
+});

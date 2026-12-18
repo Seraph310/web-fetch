@@ -13,9 +13,9 @@
     { "binding": "RATE_LIMIT" }
   ],
 
-  "r2_buckets": [
-    { "binding": "STORAGE", "bucket_name": "web-fetch-storage" }
-  ],
+  // R2 is not enabled on this Cloudflare account. Binary response caching and
+  // crawl-result caching become no-ops without it; everything else still works.
+  // Add the binding back after enabling R2 in the dashboard.
 
   // Headless Chrome. Needed for browser interaction and paper-size PDFs;
   // plain fetching and the REST endpoints work without it.

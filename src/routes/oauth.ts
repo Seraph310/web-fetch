@@ -183,9 +183,12 @@ function renderHtmlPage(
   html: string,
   status: 200 | 400 | 401 | 429 | 503 = 200,
 ) {
+  // Note: deliberately omit `form-action 'self'` because Chromium enforces
+  // `form-action` on cross-origin 302 redirects after a form POST, which
+  // silently blocks the OAuth redirect back to chatgpt.com.
   c.header(
     "Content-Security-Policy",
-    "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+    "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",
   );
   c.header("X-Frame-Options", "DENY");
   c.header("X-Content-Type-Options", "nosniff");

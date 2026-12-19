@@ -158,6 +158,7 @@ describe("OAuth 2.1 full authorization_code + PKCE + refresh + MCP flow", () => 
     const getAuth = await app.fetch(new Request(authUrl.toString()), env);
     expect(getAuth.status).toBe(200);
     expect(getAuth.headers.get("X-Frame-Options")).toBe("DENY");
+    expect(getAuth.headers.get("Content-Security-Policy")).not.toContain("form-action");
     const html = await getAuth.text();
     expect(html).toContain("ChatGPT");
     const tx = extractHiddenTx(html);

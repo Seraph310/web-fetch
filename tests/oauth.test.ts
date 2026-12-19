@@ -472,4 +472,37 @@ describe("OAuth 2.1 full authorization_code + PKCE + refresh + MCP flow", () => 
     const err = await tokRes.json<{ error: string }>();
     expect(err.error).toBe("invalid_grant");
   });
+
+  it("falls back to verified ChatGPT CIMD profile when upstream client.json returns 403", async () => {
+    const cimdUrl = "https://chatgpt.com/oauth/client.json";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+        if (url.startsWith("https://cloudflare-dns.com")) return dnsResponse();
+        if (url === cimdUrl) {
+          return new Response("Forbidden", { status: 403 });
+        }
+        throw new Error(`Unexpected fetch: ${url}`);
+      }),
+    );
+
+    const env = oauthEnv();
+    const { challenge } = await makePkce();
+    const authUrl = new URL("http://localhost/oauth/authorize");
+    authUrl.searchParams.set("response_type", "code");
+    authUrl.searchParams.set("client_id", cimdUrl);
+    authUrl.searchParams.set("redirect_uri", CHATGPT_REDIRECT);
+    authUrl.searchParams.set("code_challenge", challenge);
+    authUrl.searchParams.set("code_challenge_method", "S256");
+
+    const okRes = await app.fetch(new Request(authUrl.toString()), env);
+    expect(okRes.status).toBe(200);
+    expect(await okRes.text()).toContain("ChatGPT");
+
+    // Non-ChatGPT redirect must still be rejected even with fallback
+    authUrl.searchParams.set("redirect_uri", "https://claude.ai/api/mcp/auth_callback");
+    const badRes = await app.fetch(new Request(authUrl.toString()), env);
+    expect(badRes.status).toBe(400);
+  });
 });

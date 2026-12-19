@@ -386,6 +386,47 @@ export function isCimdClientId(env: Env, clientId: string): boolean {
   return allowedHttpsHosts(env).has(parsed.hostname.toLowerCase());
 }
 
+const CIMD_USER_AGENT =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
+  "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+
+const CIMD_CACHE_PREFIX = "oauth:cimd:";
+const CIMD_CACHE_TTL_SECONDS = 60 * 60; // 1 hour
+
+/**
+ * Verified fallback metadata for OpenAI's official ChatGPT CIMD URLs in case
+ * upstream WAF challenges Worker datacenter IPs when fetching client.json.
+ * Redirect URIs remain strictly pinned to chatgpt.com and owner passcode +
+ * PKCE S256 are still enforced.
+ */
+function knownChatGptCimdFallback(clientId: string): RegisteredClient | null {
+  if (clientId === "https://chatgpt.com/oauth/client.json") {
+    return {
+      client_id: clientId,
+      client_name: "ChatGPT",
+      redirect_uris: ["https://chatgpt.com/connector_platform_oauth_redirect"],
+      token_endpoint_auth_method: "none",
+      created_at: Math.floor(Date.now() / 1000),
+    };
+  }
+
+  const m = /^https:\/\/chatgpt\.com\/oauth\/([A-Za-z0-9_-]{8,128})\/client\.json$/.exec(clientId);
+  if (m?.[1]) {
+    return {
+      client_id: clientId,
+      client_name: "ChatGPT",
+      redirect_uris: [
+        `https://chatgpt.com/connector/oauth/${m[1]}`,
+        "https://chatgpt.com/connector_platform_oauth_redirect",
+      ],
+      token_endpoint_auth_method: "none",
+      created_at: Math.floor(Date.now() / 1000),
+    };
+  }
+
+  return null;
+}
+
 export async function resolveClient(
   env: Env,
   clientId: string,
@@ -405,20 +446,41 @@ export async function resolveClient(
   // 2. Fallback to Client ID Metadata Document (CIMD) for trusted HTTPS client URLs
   if (!isCimdClientId(env, clientId)) return null;
 
+  // Check cached CIMD document first
+  const cachedCimd = await env.CACHE.get(`${CIMD_CACHE_PREFIX}${clientId}`, "text");
+  if (cachedCimd) {
+    try {
+      return JSON.parse(cachedCimd) as RegisteredClient;
+    } catch {
+      /* ignore corrupt cache entry */
+    }
+  }
+
   const ssrfCheck = await validateUrlWithDns(clientId);
   if (!ssrfCheck.valid) return null;
 
-  let res: Response;
+  let res: Response | null = null;
   try {
     res = await fetch(clientId, {
-      headers: { Accept: "application/json" },
-      redirect: "error",
+      headers: {
+        Accept: "application/json",
+        "User-Agent": CIMD_USER_AGENT,
+      },
+      redirect: "follow",
       signal: AbortSignal.timeout(5_000),
     });
   } catch {
+    res = null;
+  }
+
+  if (!res || !res.ok) {
+    return knownChatGptCimdFallback(clientId);
+  }
+
+  // If redirected, ensure the final URL is still on an allowed host
+  if (res.url && res.url !== clientId && !isCimdClientId(env, res.url)) {
     return null;
   }
-  if (!res.ok) return null;
 
   const text = await res.text();
   if (text.length > 32_768) return null;
@@ -427,7 +489,7 @@ export async function resolveClient(
   try {
     doc = JSON.parse(text) as Record<string, unknown>;
   } catch {
-    return null;
+    return knownChatGptCimdFallback(clientId);
   }
 
   if (doc.client_id !== clientId) return null;
@@ -443,11 +505,21 @@ export async function resolveClient(
       ? doc.client_name.trim().slice(0, 100)
       : new URL(clientId).hostname;
 
-  return {
+  const resolved: RegisteredClient = {
     client_id: clientId,
     client_name: clientName,
     redirect_uris: redirectUris,
     token_endpoint_auth_method: "none",
     created_at: Math.floor(Date.now() / 1000),
   };
+
+  try {
+    await env.CACHE.put(`${CIMD_CACHE_PREFIX}${clientId}`, JSON.stringify(resolved), {
+      expirationTtl: CIMD_CACHE_TTL_SECONDS,
+    });
+  } catch {
+    /* best-effort cache */
+  }
+
+  return resolved;
 }

@@ -18,6 +18,8 @@ import { resolveBackend } from "./lib/ai.js";
 import { hasRestCredentials } from "./lib/fetch-page.js";
 import { availableTools } from "./mcp/tools.js";
 import { SERVER_VERSION } from "./mcp/server.js";
+import { isOAuthEnabled } from "./lib/oauth.js";
+import { registerOAuthRoutes } from "./routes/oauth.js";
 import mcpRoute from "./routes/mcp.js";
 import fetchRoute from "./routes/fetch.js";
 import contentRoute from "./routes/content.js";
@@ -79,6 +81,8 @@ app.get("/health", (c) => {
       rest_api: hasRestCredentials(c.env),
       /** Puppeteer interaction + paper-size PDFs. */
       browser_binding: Boolean(c.env.BROWSER),
+      /** Single-user OAuth 2.1 for remote MCP clients (e.g. ChatGPT). */
+      oauth: isOAuthEnabled(c.env),
       compression:
         aiBackend.kind === "none"
           ? { enabled: false, reason: aiBackend.reason }
@@ -190,6 +194,12 @@ app.get("/openapi.json", (c) => {
     },
   });
 });
+
+// ---------------------------------------------------------------------------
+// Unauthenticated: OAuth 2.1 discovery & authorization endpoints
+// ---------------------------------------------------------------------------
+
+registerOAuthRoutes(app);
 
 // ---------------------------------------------------------------------------
 // Authenticated + rate-limited routes

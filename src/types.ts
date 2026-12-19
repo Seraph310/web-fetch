@@ -17,8 +17,22 @@ export type Env = {
   AI_PROVIDER_KEY?: string;
   /** Optional. Defaults to CF_API_TOKEN — you do not need a second Cloudflare token. */
   AI_GATEWAY_TOKEN?: string;
+  /**
+   * Optional secret (32+ random bytes hex) that enables OAuth 2.1 for remote
+   * MCP clients (such as ChatGPT) that do not accept static Bearer headers.
+   * Used to sign OAuth access/refresh tokens; rotating it revokes all OAuth
+   * grants without affecting static `API_KEYS` clients.
+   */
+  OAUTH_SIGNING_KEY?: string;
+  /**
+   * Optional passcode required on the `/oauth/authorize` approval screen.
+   * When unset, any configured value in `API_KEYS` is accepted instead.
+   */
+  OAUTH_PASSCODE?: string;
 
   // --- Vars ----------------------------------------------------------------
+  /** Optional comma-separated extra redirect/CIMD hostnames allowed for OAuth. */
+  OAUTH_ALLOWED_REDIRECT_HOSTS?: string;
   /** AI Gateway ID. When set, compression routes through the Gateway. */
   AI_GATEWAY_ID?: string;
   /** Optional. Falls back to CF_ACCOUNT_ID, then to auto-detect from the token. */

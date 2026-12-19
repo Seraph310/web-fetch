@@ -1,5 +1,6 @@
 import type { Context, Next } from "hono";
 import type { AppEnv, Env } from "../types.js";
+import { isOAuthEnabled, verifyOAuthAccessToken } from "../lib/oauth.js";
 
 /**
  * Constant-time string comparison to prevent timing side-channel attacks.
@@ -63,7 +64,9 @@ export async function authenticate(env: Env, request: Request): Promise<AuthOutc
     .map((k) => k.trim())
     .filter(Boolean);
 
-  if (configured.length === 0) {
+  const oauthEnabled = isOAuthEnabled(env);
+
+  if (configured.length === 0 && !oauthEnabled) {
     return {
       ok: false,
       status: 503,
@@ -90,7 +93,19 @@ export async function authenticate(env: Env, request: Request): Promise<AuthOutc
     }
   }
 
-  return isValid ? { ok: true, apiKey: token } : { ok: false, status: 401, error: "Invalid API key" };
+  if (isValid) {
+    return { ok: true, apiKey: token };
+  }
+
+  if (oauthEnabled) {
+    const origin = new URL(request.url).origin;
+    const claims = await verifyOAuthAccessToken(env, token, origin);
+    if (claims) {
+      return { ok: true, apiKey: `oauth:${claims.cid}` };
+    }
+  }
+
+  return { ok: false, status: 401, error: "Invalid API key" };
 }
 
 /**
@@ -113,10 +128,13 @@ export async function mcpAuthMiddleware(
   const outcome = await authenticate(c.env, c.req.raw);
 
   if (!outcome.ok) {
+    const wwwAuth = isOAuthEnabled(c.env)
+      ? `Bearer realm="web-fetch", resource_metadata="${new URL(c.req.url).origin}/.well-known/oauth-protected-resource"`
+      : 'Bearer realm="web-fetch"';
     return c.json(
       { error: outcome.error, status: outcome.status },
       outcome.status,
-      outcome.status === 401 ? { "WWW-Authenticate": 'Bearer realm="web-fetch"' } : {},
+      outcome.status === 401 ? { "WWW-Authenticate": wwwAuth } : {},
     );
   }
 
